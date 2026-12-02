@@ -183,6 +183,11 @@ class CampaignDetail(Schema):
     coordination_ready: bool = False
     # Coordinators only: the parts of the campaign shared with them.
     coordinator_scopes: list[str] = []
+    # The post pinned first in the Overview's news, if any.
+    pinned_post_id: int | None = None
+    # Managers and the campaigns.content feature (Thinkspeak): attach,
+    # detach and pin the campaign's posts.
+    can_manage_content: bool = False
     # The campaign roles this viewer holds: coordinator, fc, diplomat, recon.
     viewer_roles: list[str] = []
     # True when this viewer reads the campaign because their alliance,
@@ -191,6 +196,9 @@ class CampaignDetail(Schema):
     # What this viewer may change: sides, structures, timers, roles (all of
     # them for managers).
     can_edit: list[str] = []
+    # Anyone taking part in the campaign adds timers to it on the website
+    # (disclosure.may_add_timer); no campaign role needed.
+    can_add_timer: bool = False
     short_code: str
     tagline: str = ""
     description_md: str = ""
@@ -814,6 +822,29 @@ class StructureAttachRequest(Schema):
     # Optional live timer created alongside the recon row.
     timer_at: datetime | None = None
     timer_state: str | None = None
+    # Set once the reporter saw that the owner is not one of the enemies
+    # and still wants it on the campaign.
+    confirm_not_enemy: bool = False
+
+
+class StructureOwnerCheckRequest(Schema):
+    system_name: str = Field(default="", max_length=128)
+    solar_system_id: int | None = None
+    corporation_name: str = Field(default="", max_length=255)
+    corporation_id: int | None = None
+    alliance_name: str = Field(default="", max_length=255)
+    alliance_id: int | None = None
+
+
+class StructureOwnerCheckOut(Schema):
+    # hostile, friendly, neutral, or unknown (owner left out, or the
+    # campaign has no enemies yet).
+    side: str
+    campaign_name: str
+    owner_name: str
+    ticker: str
+    in_theater: bool
+    needs_confirm: bool
 
 
 class UniverseEntityMatch(Schema):
@@ -1091,3 +1122,100 @@ class DiscordReportResponse(Schema):
     message: str
     campaign: str
     url: str
+
+
+class CampaignContentPost(Schema):
+    post_id: int
+    title: str
+    state: str
+    date_posted: datetime
+
+
+class CampaignContentOut(Schema):
+    """A campaign's posts and what can still be attached, for curators."""
+
+    pinned_post_id: int | None = None
+    attached: list[CampaignContentPost] = []
+    # Recent published posts not attached to any campaign.
+    candidates: list[CampaignContentPost] = []
+
+
+class CampaignContentRequest(Schema):
+    post_id: int
+
+
+class CampaignPinRequest(Schema):
+    # None unpins.
+    post_id: int | None = None
+
+
+class CampaignPerson(Schema):
+    character_id: int | None = None
+    character_name: str
+    corporation_name: str = ""
+    alliance_name: str = ""
+
+
+class CampaignPeopleGroup(Schema):
+    kind: str
+    label: str
+    people: list[CampaignPerson] = []
+
+
+class CampaignPeopleOut(Schema):
+    """Who runs the campaign. Diplomats are listed for anyone who can read
+    the campaign; coordinators and FCs only for its members."""
+
+    is_member: bool = False
+    groups: list[CampaignPeopleGroup] = []
+
+
+# Battles ----------------------------------------------------------------
+
+
+class CampaignSideAllianceOut(Schema):
+    alliance_id: int
+    name: str
+    ticker: str = ""
+
+
+class CampaignWarOut(Schema):
+    """The war's totals by side, counted from the killfeed and battle
+    reports: every kill in the campaign's scope, enlisted pilot or not."""
+
+    isk_destroyed: int = 0
+    isk_lost: int = 0
+    kills: int = 0
+    losses: int = 0
+    # Percent of ISK that died on the other side; null before any kill.
+    efficiency: int | None = None
+    battles: int = 0
+    allies: list[CampaignSideAllianceOut] = []
+    enemies: list[CampaignSideAllianceOut] = []
+    # Managers, Coordinators and FCs add battle reports.
+    can_add_report: bool = False
+
+
+class CampaignBattleOut(Schema):
+    id: int
+    source: Literal["feed", "report"]
+    # "" for a feed battle; pending, imported, needs_link or failed.
+    report_status: str = ""
+    report_url: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    solar_system_id: int | None = None
+    solar_system_name: str = ""
+    # The other systems, by ISK destroyed.
+    other_system_names: list[str] = []
+    killmail_count: int = 0
+    pilot_count: int = 0
+    isk_destroyed: int = 0
+    # Friendly alliances on it: ours first, then most killmails.
+    allies: list[CampaignSideAllianceOut] = []
+    zkillboard_url: str = ""
+    can_remove: bool = False
+
+
+class CampaignBattleReportRequest(Schema):
+    url: str = Field(max_length=500)

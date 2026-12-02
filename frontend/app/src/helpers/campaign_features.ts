@@ -16,11 +16,13 @@ export const CAMPAIGN_FEATURES = [
 export type CampaignFeature = typeof CAMPAIGN_FEATURES[number]
 
 export type CampaignTab =
+    | 'overview'
     | 'structures'
     | 'timers'
     | 'systems'
     | 'fleets'
-    | 'destruction'
+    | 'people'
+    | 'battles'
     | 'activity'
     | 'pilots'
     | 'projects'
@@ -35,11 +37,11 @@ export interface CampaignTabsOptions {
     /** Systems or areas are attached: a strategic campaign shows Theater only then. */
     has_systems:    boolean;
     can_manage:     boolean;
-    /** Before the start nothing is counted yet: no Destruction, Activity, Pilots or You. */
+    /** Before the start nothing is counted yet: no Battles, Activity, Pilots or You. */
     before_start?:  boolean;
     /** A coordinator from outside the alliance: only the parts shared with them, and their Discord. */
     coordinator_scopes?: string[] | null;
-    /** A manager or a holder of a campaign role: the Roles tab. */
+    /** A holder of a campaign role who is not a manager: the Roles tab (managers find Roles under Settings). */
     has_roles?:     boolean;
     /** Links their own Discord server (Coordinator, IT, invited coordinator): the Discord tab. */
     can_link_discord?: boolean;
@@ -48,9 +50,10 @@ export interface CampaignTabsOptions {
 }
 
 /**
- * The tabs a campaign shows, in order. Each switch shows or hides its tab;
- * Activity (the kill feed) gives way to Destruction on a strategic campaign,
- * where the feed is all it holds.
+ * The tabs a campaign shows, in order. Overview (briefing, news, sides) comes
+ * first for everyone but an invited coordinator. Each switch shows or hides its tab;
+ * Activity (the kill feed) gives way to Battles on a strategic campaign,
+ * where the feed is all it holds. The `destruction` switch gives Battles.
  */
 export function campaign_tabs({ kind, features, has_systems, can_manage, before_start = false, coordinator_scopes = null, has_roles = false, can_link_discord = false, is_ally = false }: CampaignTabsOptions): CampaignTab[] {
     if (coordinator_scopes) {
@@ -63,21 +66,33 @@ export function campaign_tabs({ kind, features, has_systems, can_manage, before_
         return shared
     }
     const is_strategic = kind === 'strategic'
-    const tabs: CampaignTab[] = []
+    const tabs: CampaignTab[] = ['overview']
     if (features.structures) tabs.push('structures')
     if (features.timers) tabs.push('timers')
     if (features.theater && (has_systems || !is_strategic)) tabs.push('systems')
     if (features.fleets) tabs.push('fleets')
+    // Diplomats for everyone; the API adds coordinators and FCs for members.
+    tabs.push('people')
     if (!before_start) {
-        if (features.destruction) tabs.push('destruction')
+        if (features.destruction) tabs.push('battles')
         if (!(features.destruction && is_strategic)) tabs.push('activity')
         if (features.pilots) tabs.push('pilots')
     }
     if (features.projects) tabs.push('projects')
-    if (!before_start && !is_ally) tabs.push('you')
-    if (has_roles || can_manage) tabs.push('roles')
+    // The You tab is enlistment; strategic campaigns have none.
+    if (!before_start && !is_ally && !is_strategic) tabs.push('you')
+    if (has_roles && !can_manage) tabs.push('roles')
     if (can_manage) tabs.push('settings')
     return tabs
+}
+
+/**
+ * A strategic campaign without weekly progress has only its destruction
+ * totals for the hero above the tabs; they sit under the Overview's briefing
+ * instead, and the hero is not shown.
+ */
+export function totals_in_overview(campaign: { kind: string; features?: Partial<CampaignFeatures> | null }): boolean {
+    return campaign.kind === 'strategic' && !(campaign.features?.weekly_progress ?? true)
 }
 
 /** How many switches are on. */

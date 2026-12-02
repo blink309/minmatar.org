@@ -13,8 +13,11 @@ from campaigns.models import (
     CampaignRole,
     CampaignRoleKind,
     CampaignRoleMember,
+    CampaignParty,
     CampaignStatus,
     CampaignStructure,
+    PartyKind,
+    PartySide,
 )
 from campaigns.services import discord_reports
 from campaigns.tests.helpers import KAMELA, auth_headers, make_campaign
@@ -126,21 +129,52 @@ class DiscordReportTests(TestCase):
         )
         self.assertFalse(EveStructureTimer.objects.exists())
 
+    def test_structure_of_a_non_enemy_is_refused(self, queue):
+        CampaignParty.objects.create(
+            campaign=self.campaign,
+            kind=PartyKind.ALLIANCE,
+            side=PartySide.ENEMY,
+            alliance_id=99003581,
+            name="Fraternity.",
+        )
+        response = self._post(
+            kind="structure",
+            structure_type="astrahus",
+            selected_item_window="Kamela - Staging Astra\n12 km",
+            corporation_name="Neutral Corp",
+            alliance_name="Sedition.",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("isn't one of", response.json()["detail"])
+        self.assertFalse(CampaignStructure.objects.exists())
+
     def test_stranger_without_role_or_account_is_refused(self, queue):
         response = self._post(discord_user_id=STRANGER)
         self.assertEqual(response.status_code, 403)
         self.assertIn("Recon", response.json()["detail"])
         self.assertFalse(EveStructureTimer.objects.exists())
 
-    def test_linked_site_scout_may_report(self, queue):
+    def test_timers_feature_alone_does_not_report_by_command(self, queue):
+        """The website takes timers from every participant; the commands
+        stay with the campaign's Recon, FCs and Coordinators."""
         scout = User.objects.create(username="scout")
         scout.user_permissions.add(
             Permission.objects.get(codename="add_evestructuretimer")
         )
         DiscordUser.objects.create(id=STRANGER, discord_tag="s", user=scout)
         response = self._post(discord_user_id=STRANGER)
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertFalse(EveStructureTimer.objects.exists())
+
+    def test_fc_may_report(self, queue):
+        fc = CampaignRole.objects.create(
+            campaign=self.campaign, kind=CampaignRoleKind.FC
+        )
+        CampaignRoleMember.objects.create(
+            role=fc, discord_user_id=STRANGER, discord_name="Ally FC"
+        )
+        response = self._post(discord_user_id=STRANGER)
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(EveStructureTimer.objects.get().created_by, scout)
 
     def test_a_server_without_a_campaign_is_refused(self, queue):
         response = self._post(guild_id=777)
